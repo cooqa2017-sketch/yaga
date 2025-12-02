@@ -27,7 +27,7 @@ setup(
     python_requires=">=3.9",
     install_requires=[
         "PyQt5>=5.15.0",
-        "openai>=0.27.0",
+        "openai>=1.3.0",
         "python-dotenv>=0.21.0",
         "requests>=2.28.0",
     ],
