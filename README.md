@@ -75,20 +75,54 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Configure Environment
+### 3. Configure Environment & API Key
+
+The application requires an OpenAI API key to function. Follow these steps to configure it securely:
+
+#### Getting Your OpenAI API Key
+
+1. Visit [OpenAI Platform](https://platform.openai.com/api-keys)
+2. Sign in or create an account
+3. Navigate to API Keys section
+4. Click "Create new secret key"
+5. Copy the key immediately (you won't be able to see it again)
+
+#### Secure Configuration
+
+**NEVER** commit your API key to version control. Always use environment variables.
 
 ```bash
 # Copy template to .env
 cp .env.template .env
 
 # Edit .env and add your OpenAI API key
-nano .env  # or use your preferred editor
+nano .env  # or use your preferred editor (vim, code, etc.)
 ```
 
-Get your OpenAI API key from [OpenAI Platform](https://platform.openai.com/api-keys).
+Your `.env` file should contain:
 
 ```env
-OPENAI_API_KEY=sk-your-api-key-here
+# OpenAI API Configuration
+OPENAI_API_KEY=sk-proj-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Application Settings (optional)
+DEBUG=False
+LOG_LEVEL=INFO
+```
+
+#### Security Best Practices
+
+- ✅ Store API key in `.env` file (already in `.gitignore`)
+- ✅ Set appropriate file permissions: `chmod 600 .env`
+- ✅ Never share your API key in screenshots or logs
+- ✅ Rotate keys if compromised
+- ❌ Never hardcode API keys in source code
+- ❌ Never commit `.env` file to version control
+- ❌ Never share API keys via unsecured channels
+
+```bash
+# Set secure permissions on .env file
+chmod 600 .env
 ```
 
 ## Quick Start
@@ -121,9 +155,108 @@ translator/
 │   │   └── main_window.py # Main window implementation
 │   └── utils/             # Utility modules
 │       ├── __init__.py
-│       └── openai_client.py # OpenAI API client
+│       └── openai_client.py # OpenAI API client (sync + async, retry logic)
 └── .gitignore            # Git ignore file
 ```
+
+## OpenAI GPT-4o-mini Client
+
+The `src/utils/openai_client.py` module centralizes all communication with OpenAI's
+[gpt-4o-mini](https://platform.openai.com/docs/models#gpt-4o-mini) model via the official
+OpenAI Python SDK.
+
+### Key Features
+
+- ✅ Supports **both synchronous and asynchronous** prompt execution
+- ✅ Built-in **exponential backoff and retry** for transient failures
+- ✅ Detailed, descriptive exceptions for auth, quota, network, timeout, and validation issues
+- ✅ Convenience helpers for translation workflows with style/audience controls
+- ✅ Automatically loads the API key from `OPENAI_API_KEY` environment variable or `.env`
+
+### Usage Example
+
+```python
+from src.utils.openai_client import OpenAIClient, OpenAIClientError
+
+client = OpenAIClient()
+
+try:
+    translation = client.translate(
+        "Good morning, team!",
+        target_language="Spanish",
+        style="professional",
+        audience="business",
+    )
+    print(translation)
+except OpenAIClientError as exc:
+    print(f"Translation failed: {exc}")
+```
+
+#### Async Example
+
+```python
+import asyncio
+from src.utils.openai_client import OpenAIClient
+
+async def async_translate():
+    client = OpenAIClient()
+    result = await client.send_prompt_async("Summarize the following article...")
+    print(result)
+
+asyncio.run(async_translate())
+```
+
+### Error Handling & Exceptions
+
+The OpenAI client raises specific exceptions for different error types:
+
+| Exception | When Raised |
+|-----------|-------------|
+| `OpenAIAuthenticationError` | Invalid API key or authentication failure |
+| `OpenAIRateLimitError` | Rate limit exceeded (after retries) |
+| `OpenAINetworkError` | Network connectivity issues (after retries) |
+| `OpenAITimeoutError` | Request timeout (after retries) |
+| `OpenAIValidationError` | Invalid request parameters |
+| `OpenAIClientError` | Base exception for all other errors |
+
+### Retry Logic
+
+The client automatically retries transient failures (rate limits, network errors, timeouts):
+
+- **Exponential backoff**: 1s → 2s → 4s → 8s → 16s → 32s (max)
+- **Default max retries**: 3
+- **Configurable** via constructor parameters
+
+```python
+client = OpenAIClient(
+    max_retries=5,          # Try 5 times before giving up
+    retry_delay=2.0,        # Start with 2s delay
+    timeout=60.0,           # 60 second timeout per request
+)
+```
+
+## Testing
+
+Run the test suite to verify the OpenAI client implementation:
+
+```bash
+# Install test dependencies (if not already installed)
+pip install -r requirements.txt  # already includes pytest stack
+
+# Run all tests
+pytest
+
+# Run with verbose output
+pytest -v
+
+# Run only OpenAI client tests
+pytest tests/test_openai_client.py -v
+
+# Or use make target (uses virtualenv instructions above)
+make test
+```
+
+The tests use mocking to avoid actual API calls, so they run fast and don't consume API quota.
 
 ## Development Tips for M1
 
