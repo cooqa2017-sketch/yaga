@@ -17,11 +17,23 @@ from PyQt5.QtWidgets import (
     QFrame,
     QFileDialog,
     QMessageBox,
+    QCheckBox,
 )
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QThread, pyqtSlot
 from PyQt5.QtGui import QFont, QIcon, QPixmap
 import os
+import asyncio
 from datetime import datetime
+
+from src.utils.translator import (
+    TranslatorService, 
+    TranslationStyle, 
+    TargetAudience, 
+    YouTubeAudience,
+    TranslatorError,
+    LanguageValidationError,
+    TranslationError
+)
 
 
 class MainWindow(QMainWindow):
@@ -40,11 +52,18 @@ class MainWindow(QMainWindow):
     
     TARGET_AUDIENCES = ["General", "Business", "Academic", "Technical", 
                         "Marketing", "Legal", "Medical", "Creative"]
+    
+    YOUTUBE_AUDIENCES = ["General", "Educational", "Entertainment", "Gaming", 
+                         "Tech Review", "Beauty & Fashion", "Cooking", "Travel", 
+                         "Fitness", "Finance"]
 
     def __init__(self):
         super().__init__()
+        self.translator_service = None
+        self.translation_thread = None
         self.init_ui()
         self.setup_status_bar()
+        self.init_translator()
 
     def init_ui(self):
         """Initialize the user interface"""
@@ -80,6 +99,17 @@ class MainWindow(QMainWindow):
         main_layout.addLayout(buttons_layout)
 
         central_widget.setLayout(main_layout)
+
+    def init_translator(self):
+        """Initialize the translator service"""
+        try:
+            self.translator_service = TranslatorService()
+            self.show_status("Translator service ready", "success")
+        except Exception as e:
+            self.show_status(f"Failed to initialize translator: {str(e)}", "error")
+            QMessageBox.critical(self, "Initialization Error", 
+                               f"Failed to initialize translator service:\n{str(e)}\n\n"
+                               "Please check your OpenAI API key configuration.")
 
     def create_header_section(self):
         """Create the header section with title"""
@@ -167,10 +197,66 @@ class MainWindow(QMainWindow):
 
         controls_group.setLayout(layout)
         
+        # Add YouTube audience section
+        youtube_layout = self.create_youtube_section()
+        
         final_layout = QVBoxLayout()
         final_layout.addWidget(controls_group)
+        final_layout.addLayout(youtube_layout)
         
         return final_layout
+
+    def create_youtube_section(self):
+        """Create YouTube-specific audience options"""
+        youtube_group = QGroupBox("YouTube Audience Options")
+        youtube_group.setStyleSheet("""
+            QGroupBox {
+                font-weight: bold;
+                border: 2px solid #bdc3c7;
+                border-radius: 8px;
+                margin-top: 10px;
+                padding-top: 10px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px 0 5px;
+            }
+        """)
+        
+        youtube_layout = QHBoxLayout()
+        youtube_layout.setSpacing(15)
+        
+        # YouTube audience checkbox
+        self.youtube_checkbox = QCheckBox("Enable YouTube Audience Adaptation")
+        self.youtube_checkbox.setStyleSheet("""
+            QCheckBox {
+                font-size: 12px;
+                padding: 5px;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+            }
+        """)
+        self.youtube_checkbox.stateChanged.connect(self.on_youtube_checkbox_changed)
+        
+        # YouTube audience dropdown (initially disabled)
+        youtube_label = QLabel("YouTube Audience:")
+        self.youtube_audience_combo = QComboBox()
+        self.youtube_audience_combo.addItems(self.YOUTUBE_AUDIENCES)
+        self.youtube_audience_combo.setCurrentText("General")
+        self.youtube_audience_combo.setMinimumWidth(200)
+        self.youtube_audience_combo.setEnabled(False)
+        
+        youtube_layout.addWidget(self.youtube_checkbox)
+        youtube_layout.addWidget(youtube_label)
+        youtube_layout.addWidget(self.youtube_audience_combo)
+        youtube_layout.addStretch()
+        
+        youtube_group.setLayout(youtube_layout)
+        
+        return youtube_layout
 
     def create_text_section(self):
         """Create the text input/output section"""
@@ -359,6 +445,13 @@ class MainWindow(QMainWindow):
         self.status_char_label = QLabel("0 chars")
         self.status_bar.addPermanentWidget(self.status_char_label)
 
+    def on_youtube_checkbox_changed(self, state):
+        """Handle YouTube checkbox state change"""
+        youtube_enabled = state == Qt.Checked
+        self.youtube_audience_combo.setEnabled(youtube_enabled)
+        # When YouTube is enabled, disable general audience
+        self.audience_combo.setEnabled(not youtube_enabled)
+
     def swap_languages(self):
         """Swap source and target languages"""
         if self.source_lang_combo.currentText() != "Auto-detect":
@@ -369,6 +462,10 @@ class MainWindow(QMainWindow):
 
     def on_translate(self):
         """Handle translate button click"""
+        if not self.translator_service:
+            self.show_status("Translator service not initialized", "error")
+            return
+            
         source_text = self.input_text.toPlainText()
         
         if not source_text.strip():
@@ -378,18 +475,57 @@ class MainWindow(QMainWindow):
         # Get translation settings
         source_lang = self.source_lang_combo.currentText()
         target_lang = self.target_lang_combo.currentText()
-        style = self.style_combo.currentText()
-        audience = self.audience_combo.currentText()
+        style_text = self.style_combo.currentText()
+        audience_text = self.audience_combo.currentText() if not self.youtube_checkbox.isChecked() else None
+        youtube_audience_text = self.youtube_audience_combo.currentText() if self.youtube_checkbox.isChecked() else None
+
+        # Convert strings to enums
+        try:
+            style = TranslationStyle(style_text.lower())
+            audience = TargetAudience(audience_text.lower()) if audience_text else None
+            youtube_audience = YouTubeAudience(youtube_audience_text.lower()) if youtube_audience_text else None
+        except ValueError as e:
+            self.show_status(f"Invalid translation option: {str(e)}", "error")
+            return
 
         # Show progress
         self.show_progress("Translating...")
         
-        # Simulate translation delay (placeholder)
-        QTimer.singleShot(1500, lambda: self.complete_translation(source_text, source_lang, target_lang, style, audience))
+        # Use threading for non-blocking translation
+        self.translation_thread = TranslationThread(
+            self.translator_service,
+            source_text,
+            target_lang,
+            source_lang,
+            style,
+            audience,
+            youtube_audience
+        )
+        self.translation_thread.finished.connect(self.on_translation_finished)
+        self.translation_thread.error.connect(self.on_translation_error)
+        self.translation_thread.progress.connect(self.show_status)
+        self.translation_thread.start()
+
+    @pyqtSlot(str)
+    def on_translation_finished(self, result):
+        """Handle successful translation completion"""
+        self.output_text.setText(result)
+        self.hide_progress()
+        source_lang = self.source_lang_combo.currentText()
+        target_lang = self.target_lang_combo.currentText()
+        self.show_status(f"Translation complete: {source_lang} → {target_lang}", "success")
+
+    @pyqtSlot(str)
+    def on_translation_error(self, error_message):
+        """Handle translation error"""
+        self.hide_progress()
+        self.show_status(f"Translation failed: {error_message}", "error")
+        QMessageBox.critical(self, "Translation Error", 
+                           f"Translation failed:\n{error_message}")
 
     def complete_translation(self, source_text, source_lang, target_lang, style, audience):
-        """Complete the translation with placeholder response"""
-        # Placeholder translation logic
+        """Complete the translation with placeholder response (deprecated)"""
+        # This method is kept for compatibility but should not be used
         placeholder_translation = f"[{target_lang} Translation - {style} - {audience}]\n\n{source_text}"
         
         self.output_text.setText(placeholder_translation)
@@ -475,3 +611,50 @@ class MainWindow(QMainWindow):
         char_count = len(self.input_text.toPlainText())
         self.char_count_label.setText(f"{char_count} characters")
         self.status_char_label.setText(f"{char_count} chars")
+
+
+class TranslationThread(QThread):
+    """Thread for handling translation operations without blocking the GUI"""
+    
+    # Signals
+    finished = pyqtSignal(str)  # Translation result
+    error = pyqtSignal(str)      # Error message
+    progress = pyqtSignal(str)   # Progress updates
+    
+    def __init__(self, translator_service, text, target_language, source_language, 
+                 style, audience, youtube_audience):
+        super().__init__()
+        self.translator_service = translator_service
+        self.text = text
+        self.target_language = target_language
+        self.source_language = source_language
+        self.style = style
+        self.audience = audience
+        self.youtube_audience = youtube_audience
+    
+    def run(self):
+        """Execute the translation in a separate thread"""
+        try:
+            # Progress callback
+            def progress_callback(message):
+                self.progress.emit(message)
+            
+            # Perform translation
+            result = self.translator_service.translate(
+                text=self.text,
+                target_language=self.target_language,
+                source_language=self.source_language,
+                style=self.style,
+                audience=self.audience,
+                youtube_audience=self.youtube_audience,
+                progress_callback=progress_callback
+            )
+            
+            self.finished.emit(result)
+            
+        except LanguageValidationError as e:
+            self.error.emit(f"Language validation error: {str(e)}")
+        except TranslationError as e:
+            self.error.emit(f"Translation error: {str(e)}")
+        except Exception as e:
+            self.error.emit(f"Unexpected error: {str(e)}")

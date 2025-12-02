@@ -513,6 +513,206 @@ class OpenAIClient:
             temperature=0.3,  # Lower temperature for more consistent translations
         )
 
+    def send_prompt_streaming(
+        self,
+        prompt: str,
+        system_message: Optional[str] = None,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        **kwargs
+    ):
+        """
+        Send a prompt to OpenAI and stream the response (synchronous generator).
+        
+        This method provides streaming responses for real-time applications.
+        
+        Args:
+            prompt: The user prompt to send
+            system_message: Optional system message to set context
+            temperature: Sampling temperature (0.0-2.0), higher = more creative
+            max_tokens: Maximum tokens in response (None = model default)
+            **kwargs: Additional parameters to pass to the API
+            
+        Yields:
+            str: Chunks of the assistant's response text
+            
+        Raises:
+            OpenAIAuthenticationError: If authentication fails
+            OpenAIRateLimitError: If rate limit is exceeded after retries
+            OpenAIValidationError: If request validation fails
+            OpenAINetworkError: If network connection fails after retries
+            OpenAITimeoutError: If request times out after retries
+            OpenAIClientError: For other errors
+            
+        Example:
+            >>> client = OpenAIClient()
+            >>> for chunk in client.send_prompt_streaming("Tell me a story"):
+            ...     print(chunk, end='')
+        """
+        if not prompt or not prompt.strip():
+            raise OpenAIValidationError("Prompt cannot be empty")
+
+        messages: List[Dict[str, str]] = []
+        if system_message:
+            messages.append({"role": "system", "content": system_message})
+        messages.append({"role": "user", "content": prompt})
+
+        attempt = 0
+        last_error = None
+
+        while attempt <= self.max_retries:
+            try:
+                logger.debug(f"Sending streaming prompt (attempt {attempt + 1}/{self.max_retries + 1})")
+                
+                request_params = {
+                    "model": self.model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "stream": True,
+                    **kwargs,
+                }
+                if max_tokens is not None:
+                    request_params["max_tokens"] = max_tokens
+                
+                response_stream = self._client.chat.completions.create(**request_params)
+                
+                full_response = ""
+                for chunk in response_stream:
+                    if chunk.choices and len(chunk.choices) > 0:
+                        delta = chunk.choices[0].delta
+                        if delta.content:
+                            content_chunk = delta.content
+                            full_response += content_chunk
+                            yield content_chunk
+                
+                if full_response:
+                    logger.info("Successfully received streaming response from OpenAI")
+                    return
+                else:
+                    raise OpenAIClientError("Received empty streaming response from OpenAI")
+                    
+            except Exception as e:
+                last_error = e
+                
+                if self._should_retry(e, attempt):
+                    delay = self._calculate_backoff_delay(attempt)
+                    logger.warning(
+                        f"Retrying streaming after error (attempt {attempt + 1}/{self.max_retries}): "
+                        f"{str(e)}. Waiting {delay:.2f}s..."
+                    )
+                    time.sleep(delay)
+                    attempt += 1
+                else:
+                    # Don't retry, handle the error immediately
+                    self._handle_openai_error(e)
+        
+        # If we exhausted all retries
+        if last_error:
+            logger.error(f"All streaming retry attempts exhausted after {self.max_retries} retries")
+            self._handle_openai_error(last_error)
+        
+        raise OpenAIClientError("Failed to get streaming response after all retries")
+
+    async def send_prompt_streaming_async(
+        self,
+        prompt: str,
+        system_message: Optional[str] = None,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        **kwargs
+    ):
+        """
+        Send a prompt to OpenAI and stream the response (asynchronous generator).
+        
+        This method provides streaming responses for real-time async applications.
+        
+        Args:
+            prompt: The user prompt to send
+            system_message: Optional system message to set context
+            temperature: Sampling temperature (0.0-2.0), higher = more creative
+            max_tokens: Maximum tokens in response (None = model default)
+            **kwargs: Additional parameters to pass to the API
+            
+        Yields:
+            str: Chunks of the assistant's response text
+            
+        Raises:
+            OpenAIAuthenticationError: If authentication fails
+            OpenAIRateLimitError: If rate limit is exceeded after retries
+            OpenAIValidationError: If request validation fails
+            OpenAINetworkError: If network connection fails after retries
+            OpenAITimeoutError: If request times out after retries
+            OpenAIClientError: For other errors
+            
+        Example:
+            >>> client = OpenAIClient()
+            >>> async for chunk in client.send_prompt_streaming_async("Tell me a story"):
+            ...     print(chunk, end='')
+        """
+        if not prompt or not prompt.strip():
+            raise OpenAIValidationError("Prompt cannot be empty")
+
+        messages: List[Dict[str, str]] = []
+        if system_message:
+            messages.append({"role": "system", "content": system_message})
+        messages.append({"role": "user", "content": prompt})
+
+        attempt = 0
+        last_error = None
+
+        while attempt <= self.max_retries:
+            try:
+                logger.debug(f"Sending async streaming prompt (attempt {attempt + 1}/{self.max_retries + 1})")
+                
+                request_params = {
+                    "model": self.model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "stream": True,
+                    **kwargs,
+                }
+                if max_tokens is not None:
+                    request_params["max_tokens"] = max_tokens
+                
+                response_stream = await self._async_client.chat.completions.create(**request_params)
+                
+                full_response = ""
+                async for chunk in response_stream:
+                    if chunk.choices and len(chunk.choices) > 0:
+                        delta = chunk.choices[0].delta
+                        if delta.content:
+                            content_chunk = delta.content
+                            full_response += content_chunk
+                            yield content_chunk
+                
+                if full_response:
+                    logger.info("Successfully received async streaming response from OpenAI")
+                    return
+                else:
+                    raise OpenAIClientError("Received empty async streaming response from OpenAI")
+                    
+            except Exception as e:
+                last_error = e
+                
+                if self._should_retry(e, attempt):
+                    delay = self._calculate_backoff_delay(attempt)
+                    logger.warning(
+                        f"Retrying async streaming after error (attempt {attempt + 1}/{self.max_retries}): "
+                        f"{str(e)}. Waiting {delay:.2f}s..."
+                    )
+                    await asyncio.sleep(delay)
+                    attempt += 1
+                else:
+                    # Don't retry, handle the error immediately
+                    self._handle_openai_error(e)
+        
+        # If we exhausted all retries
+        if last_error:
+            logger.error(f"All async streaming retry attempts exhausted after {self.max_retries} retries")
+            self._handle_openai_error(last_error)
+        
+        raise OpenAIClientError("Failed to get async streaming response after all retries")
+
     def __repr__(self) -> str:
         """String representation of the client"""
         return (

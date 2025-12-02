@@ -34,6 +34,7 @@ setup(
     entry_points={
         "console_scripts": [
             "translator=src.app:main",
+            "translator-cli=src.cli:main",
         ],
     },
 )
