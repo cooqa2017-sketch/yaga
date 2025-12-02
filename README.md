@@ -1,13 +1,30 @@
 # macOS M1 Translator Tool
 
-A PyQt5-based desktop translator application for macOS M1 that leverages OpenAI's API to provide powerful translation capabilities.
+A comprehensive PyQt5-based desktop translator application for macOS M1 that leverages OpenAI's API to provide powerful translation capabilities with style adaptations and audience targeting.
 
 ## Features
 
-- Clean, intuitive GUI built with PyQt5
-- Real-time text translation powered by OpenAI
-- Support for multiple languages
-- Lightweight and optimized for macOS M1 architecture
+### Core Translation Capabilities
+- **Multi-language Support**: Translate between 15+ languages including English, Spanish, French, German, Chinese, Japanese, Korean, and more
+- **Style Adaptations**: Choose from formal, informal, neutral, professional, or casual translation styles
+- **Audience Targeting**: Adapt translations for specific audiences (general, business, academic, technical, marketing, legal, medical, creative)
+- **YouTube Audience Adaptation**: Specialized adaptations for YouTube content creators (gaming, educational, entertainment, tech review, beauty & fashion, cooking, travel, fitness, finance)
+- **Streaming Support**: Real-time streaming translation for long texts
+- **Language Validation**: Comprehensive language validation with helpful error messages
+- **Graceful Error Handling**: Robust error handling with user-friendly feedback
+
+### User Interfaces
+- **Desktop GUI**: Clean, intuitive PyQt5 interface with real-time progress updates
+- **Command-line Interface**: Full-featured CLI for batch processing and automation
+- **Programmatic API**: Complete Python API for integration into other applications
+
+### Technical Features
+- **Async/Sync Support**: Both synchronous and asynchronous API operations
+- **Streaming API**: Real-time streaming for long texts and live applications
+- **Retry Logic**: Automatic retry with exponential backoff for transient errors
+- **Comprehensive Testing**: Full test coverage with pytest
+- **Type Hints**: Complete type annotations for better IDE support
+- **Modern OpenAI SDK**: Uses the latest OpenAI Python SDK with GPT-4o-mini
 
 ## System Requirements
 
@@ -234,6 +251,205 @@ client = OpenAIClient(
     timeout=60.0,           # 60 second timeout per request
 )
 ```
+
+## Usage
+
+### Desktop GUI Application
+
+Launch the desktop application:
+
+```bash
+python main.py
+# or
+translator
+```
+
+**GUI Features:**
+- **Language Selection**: Choose source and target languages from dropdown menus
+- **Style Options**: Select translation style (formal, informal, neutral, professional, casual)
+- **Audience Settings**: Choose target audience or enable YouTube-specific adaptations
+- **YouTube Mode**: Specialized adaptations for different YouTube content types
+- **Real-time Progress**: Live progress updates during translation
+- **File Operations**: Save translations to files with metadata
+- **Character Count**: Real-time character counting for input text
+
+### Command-line Interface
+
+The CLI provides powerful translation capabilities for scripting and automation:
+
+#### Basic Translation
+
+```bash
+# Simple translation
+translator-cli "Hello, world!" --target-language Spanish
+
+# With style adaptation
+translator-cli "Hello, world!" --target-language Spanish --style formal
+
+# With audience adaptation
+translator-cli "The algorithm processes data" --target-language German --audience technical
+```
+
+#### YouTube Content Adaptation
+
+```bash
+# Gaming content
+translator-cli "Hey guys, welcome back!" --target-language Spanish --youtube-audience gaming
+
+# Educational content
+translator-cli "Today we'll learn about physics" --target-language French --youtube-audience educational
+
+# Tech review content
+translator-cli "This phone has amazing specs" --target-language Japanese --youtube-audience "tech review"
+```
+
+#### File Operations
+
+```bash
+# Translate from file
+translator-cli --input-file input.txt --target-language Spanish --output-file output.txt
+
+# Streaming translation for long texts
+translator-cli --input-file long_text.txt --target-language French --streaming
+
+# Async mode for better performance
+translator-cli --input-file large_file.txt --target-language German --async-mode
+```
+
+#### List Available Options
+
+```bash
+# List supported languages
+translator-cli list languages
+
+# List available styles
+translator-cli list styles
+
+# List audience options
+translator-cli list audiences
+
+# List YouTube audience types
+translator-cli list youtube
+```
+
+#### stdin Input
+
+```bash
+# Read from stdin
+echo "Hello, world!" | translator-cli --target-language Spanish
+
+# Multi-line input
+translator-cli --target-language French << EOF
+This is a multi-line text.
+It will be translated completely.
+EOF
+```
+
+### Programmatic API
+
+Use the translator service in your own Python code:
+
+```python
+from src.utils import TranslatorService, TranslationStyle, TargetAudience, YouTubeAudience
+
+# Initialize the service
+translator = TranslatorService()
+
+# Basic translation
+result = translator.translate(
+    text="Hello, world!",
+    target_language="Spanish"
+)
+
+# Advanced translation with adaptations
+result = translator.translate(
+    text="Hey guys, welcome to my channel!",
+    target_language="Spanish",
+    style=TranslationStyle.CASUAL,
+    youtube_audience=YouTubeAudience.GAMING
+)
+
+# Async translation
+import asyncio
+result = await translator.translate_async(
+    text="This is an async translation.",
+    target_language="French"
+)
+
+# Streaming translation for long texts
+for chunk in translator.translate_streaming(
+    text="This is a very long text that will be split into chunks...",
+    target_language="German"
+):
+    print(chunk, end="", flush=True)
+```
+
+### Example Script
+
+Run comprehensive examples to see all features in action:
+
+```bash
+python examples.py
+```
+
+This demonstrates:
+- Basic translations
+- Style adaptations
+- Audience targeting
+- YouTube-specific adaptations
+- Async operations
+- Streaming translations
+- Language validation
+
+## Supported Languages
+
+- English
+- Spanish
+- French
+- German
+- Italian
+- Portuguese
+- Chinese (Simplified)
+- Japanese
+- Korean
+- Russian
+- Arabic
+- Hindi
+- Dutch
+- Swedish
+- Auto-detect
+
+## Translation Styles
+
+- **Formal**: Professional, respectful language with proper grammar
+- **Informal**: Casual, conversational language
+- **Neutral**: Balanced language appropriate for most contexts
+- **Professional**: Business-appropriate terminology and tone
+- **Casual**: Relaxed, friendly language
+
+## Target Audiences
+
+- **General**: Clear, accessible language for everyone
+- **Business**: Professional terminology for business contexts
+- **Academic**: Formal language with proper academic structure
+- **Technical**: Precise technical terminology
+- **Marketing**: Persuasive, engaging language
+- **Legal**: Precise legal terminology
+- **Medical**: Accurate medical terminology
+- **Creative**: Expressive, engaging language
+
+## YouTube Audience Types
+
+- **General**: Engaging, accessible language for general YouTube audience
+- **Educational**: Clear explanations with appropriate terminology
+- **Entertainment**: Entertaining, attention-grabbing language
+- **Gaming**: Gaming community terminology and energetic tone
+- **Tech Review**: Clear, informative technical explanations
+- **Beauty & Fashion**: Trendy, industry-specific language
+- **Cooking**: Warm, instructional tone with cooking terminology
+- **Travel**: Descriptive, engaging travel language
+- **Fitness**: Motivational, encouraging tone with fitness terminology
+- **Finance**: Clear, educational financial language
 
 ## Testing
 
