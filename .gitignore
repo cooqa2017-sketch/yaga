@@ -137,3 +137,7 @@ dmypy.json
 ._*
 .Spotlight-V100
 .Trashes
+
+# User data and history
+.translator/
+~/.translator/

@@ -34,6 +34,7 @@ from src.utils.translator import (
     LanguageValidationError,
     TranslationError
 )
+from src.utils.history_manager import HistoryManager, HistoryError
 
 
 class MainWindow(QMainWindow):
@@ -61,6 +62,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.translator_service = None
         self.translation_thread = None
+        self.history_manager = HistoryManager()
         self.init_ui()
         self.setup_status_bar()
         self.init_translator()
@@ -418,10 +420,32 @@ class MainWindow(QMainWindow):
         """)
         save_button.clicked.connect(self.on_save_output)
 
+        # View history button
+        history_button = QPushButton("📋 History")
+        history_button.setStyleSheet("""
+            QPushButton {
+                background-color: #9b59b6;
+                color: white;
+                border: none;
+                border-radius: 8px;
+                padding: 12px 24px;
+                font-size: 14px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #8e44ad;
+            }
+            QPushButton:pressed {
+                background-color: #7d3c98;
+            }
+        """)
+        history_button.clicked.connect(self.on_view_history)
+
         # Add buttons to layout with spacing
         layout.addWidget(self.translate_button)
         layout.addWidget(clear_button)
         layout.addWidget(save_button)
+        layout.addWidget(history_button)
         layout.addStretch()
 
         return layout
@@ -542,6 +566,7 @@ class MainWindow(QMainWindow):
     def on_save_output(self):
         """Handle save output button click"""
         output_text = self.output_text.toPlainText()
+        input_text = self.input_text.toPlainText()
         
         if not output_text.strip():
             self.show_status("No translation to save", "error")
@@ -561,18 +586,42 @@ class MainWindow(QMainWindow):
 
         if file_path:
             try:
+                source_lang = self.source_lang_combo.currentText()
+                target_lang = self.target_lang_combo.currentText()
+                style = self.style_combo.currentText()
+                audience = self.audience_combo.currentText()
+                youtube_audience = self.youtube_audience_combo.currentText() if self.youtube_checkbox.isChecked() else None
+                
                 with open(file_path, 'w', encoding='utf-8') as f:
                     f.write(f"Translation saved at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                    f.write(f"Source: {self.source_lang_combo.currentText()}\n")
-                    f.write(f"Target: {self.target_lang_combo.currentText()}\n")
-                    f.write(f"Style: {self.style_combo.currentText()}\n")
-                    f.write(f"Audience: {self.audience_combo.currentText()}\n")
+                    f.write(f"Source Language: {source_lang}\n")
+                    f.write(f"Target Language: {target_lang}\n")
+                    f.write(f"Style: {style}\n")
+                    f.write(f"Audience: {audience}\n")
+                    if youtube_audience:
+                        f.write(f"YouTube Audience: {youtube_audience}\n")
                     f.write("-" * 50 + "\n\n")
                     f.write("Original Text:\n")
-                    f.write(self.input_text.toPlainText())
+                    f.write(input_text)
                     f.write("\n\n" + "-" * 50 + "\n\n")
                     f.write("Translated Text:\n")
                     f.write(output_text)
+                
+                # Add entry to history
+                try:
+                    self.history_manager.add_entry(
+                        source_text=input_text,
+                        translated_text=output_text,
+                        source_language=source_lang,
+                        target_language=target_lang,
+                        style=style,
+                        audience=audience if audience else None,
+                        youtube_audience=youtube_audience,
+                        file_path=file_path
+                    )
+                except HistoryError as e:
+                    # Log but don't fail the save
+                    print(f"Warning: Failed to save to history: {str(e)}")
                 
                 self.show_status(f"Saved to {os.path.basename(file_path)}", "success")
             except Exception as e:
@@ -611,6 +660,49 @@ class MainWindow(QMainWindow):
         char_count = len(self.input_text.toPlainText())
         self.char_count_label.setText(f"{char_count} characters")
         self.status_char_label.setText(f"{char_count} chars")
+
+    def on_view_history(self):
+        """Handle view history button click"""
+        history_entries = self.history_manager.get_history(limit=20)
+        
+        if not history_entries:
+            QMessageBox.information(self, "Translation History", 
+                                  "No translation history found.")
+            return
+        
+        # Build history display
+        history_text = "Recent Translations:\n\n"
+        for i, entry in enumerate(history_entries, 1):
+            timestamp = entry["timestamp"][:19]
+            source_lang = entry["source_language"]
+            target_lang = entry["target_language"]
+            style = entry["style"]
+            source_preview = entry["source_text"][:50].replace('\n', ' ')
+            translated_preview = entry["translated_text"][:50].replace('\n', ' ')
+            
+            history_text += f"{i}. {timestamp}\n"
+            history_text += f"   {source_lang} → {target_lang} ({style})\n"
+            history_text += f"   Source: {source_preview}...\n"
+            history_text += f"   Translation: {translated_preview}...\n"
+            
+            if entry["youtube_audience"]:
+                history_text += f"   YouTube: {entry['youtube_audience']}\n"
+            
+            if entry["file_path"]:
+                history_text += f"   Saved: {entry['file_path']}\n"
+            
+            history_text += "\n"
+        
+        # Show in message box
+        msg = QMessageBox(self)
+        msg.setWindowTitle("Translation History")
+        msg.setText(history_text)
+        msg.setMinimumWidth(500)
+        msg.setMinimumHeight(400)
+        
+        # Make text selectable
+        msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        msg.exec_()
 
 
 class TranslationThread(QThread):
